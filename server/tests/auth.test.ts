@@ -166,4 +166,30 @@ describe("Auth Service Unit Tests", () => {
             assert.equal(userId, VALID_USER_ID);
         });
     });
+
+    describe("Module AuthService.logout - Unit Tests", () => {
+        it("logout throws 400 when userId is not a valid ObjectId", async () => {
+            const authService = new ModuleAuthService({} as UserRepository);
+
+            await assert.rejects(
+                () => authService.logout("invalid-user-id"),
+                (err: any) => err.statusCode === 400 && err.message === "Invalid user ID"
+            );
+        });
+
+        it("logout calls userRepository.logout and returns success message", async () => {
+            let loggedOutUserId = "";
+            const repo = {
+                logout: async (userId: string) => {
+                    loggedOutUserId = userId;
+                    return { _id: userId };
+                },
+            } as unknown as UserRepository;
+
+            const result = await new ModuleAuthService(repo).logout(VALID_USER_ID);
+
+            assert.equal(loggedOutUserId, VALID_USER_ID);
+            assert.equal(result.message, "Logout successful");
+        });
+    });
 });
