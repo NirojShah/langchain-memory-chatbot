@@ -381,4 +381,44 @@ describe("Message Module API & Unit Tests", () => {
             assert.deepEqual(sentBody, []);
         });
     });
+
+    describe("MessageService.getMessagesByChatId - Unit Tests", () => {
+        it("getMessagesByChatId delegates to messageRepository.fetchMessagesByChatId and returns result", async () => {
+            const expectedMessages = [
+                {
+                    _id: MESSAGE_ID,
+                    chatId: CHAT_ID,
+                    userId: VALID_USER_ID,
+                    content: "Stored message",
+                },
+            ];
+
+            const mockRepo = {
+                createNewMessage: async () => null,
+                fetchMessagesByChatId: async (chatId: string, page: number, limit: number) => {
+                    assert.equal(chatId, CHAT_ID);
+                    assert.equal(page, 2);
+                    assert.equal(limit, 15);
+                    return expectedMessages as any;
+                },
+            } as unknown as MessageRepository;
+
+            const service = new MessageService(mockRepo);
+            const result = await service.getMessagesByChatId(CHAT_ID, 2, 15);
+
+            assert.deepEqual(result, expectedMessages);
+        });
+
+        it("getMessagesByChatId returns undefined when repository returns null", async () => {
+            const mockRepo = {
+                createNewMessage: async () => null,
+                fetchMessagesByChatId: async () => null as any,
+            } as unknown as MessageRepository;
+
+            const service = new MessageService(mockRepo);
+            const result = await service.getMessagesByChatId(CHAT_ID, 1, 10);
+
+            assert.equal(result, undefined);
+        });
+    });
 });
