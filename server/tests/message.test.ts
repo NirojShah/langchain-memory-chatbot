@@ -182,4 +182,46 @@ describe("Message Module API & Unit Tests", () => {
             assert.equal(result, undefined);
         });
     });
+
+    describe("MessageRepository.createNewMessage - Unit Tests", () => {
+        it("createNewMessage calls Message.create and defaults sender to userId when omitted", async () => {
+            let capturedPayload: any = null;
+            const createdDoc = {
+                _id: MESSAGE_ID,
+                chatId: CHAT_ID,
+                userId: VALID_USER_ID,
+                sender: VALID_USER_ID,
+                content: "Repo default sender",
+            };
+
+            mock.method(Message, "create", async (data: any) => {
+                capturedPayload = data;
+                return createdDoc;
+            });
+
+            const repo = new MessageRepository();
+            const result = await repo.createNewMessage(CHAT_ID, VALID_USER_ID, "Repo default sender");
+
+            assert.deepEqual(capturedPayload, {
+                chatId: CHAT_ID,
+                userId: VALID_USER_ID,
+                content: "Repo default sender",
+                sender: VALID_USER_ID,
+            });
+            assert.deepEqual(result, createdDoc);
+        });
+
+        it("createNewMessage preserves explicit sender when provided", async () => {
+            let capturedPayload: any = null;
+            mock.method(Message, "create", async (data: any) => {
+                capturedPayload = data;
+                return data;
+            });
+
+            const repo = new MessageRepository();
+            await repo.createNewMessage(CHAT_ID, VALID_USER_ID, "AI reply", "gpt-4o-mini");
+
+            assert.equal(capturedPayload.sender, "gpt-4o-mini");
+        });
+    });
 });
