@@ -224,4 +224,73 @@ describe("Message Module API & Unit Tests", () => {
             assert.equal(capturedPayload.sender, "gpt-4o-mini");
         });
     });
+
+    describe("GET /message/messages/:chatId - API Endpoint", () => {
+        it("should return 200 and message list for a chat", async () => {
+            const mockMessages = [
+                {
+                    _id: MESSAGE_ID,
+                    chatId: CHAT_ID,
+                    userId: VALID_USER_ID,
+                    sender: VALID_USER_ID,
+                    content: "Hello!",
+                    createdAt: new Date("2026-12-02T10:00:00.000Z"),
+                },
+            ];
+
+            mock.method(Message, "find", () => ({
+                sort: () => ({
+                    skip: () => ({
+                        limit: () => ({
+                            lean: async () => mockMessages,
+                        }),
+                    }),
+                }),
+            }));
+
+            const response = await app.inject({
+                method: "GET",
+                url: `/message/messages/${CHAT_ID}`,
+            });
+
+            assert.equal(response.statusCode, 200);
+            const body = JSON.parse(response.body);
+            assert.ok(Array.isArray(body));
+            assert.equal(body.length, 1);
+            assert.equal(body[0]._id, MESSAGE_ID);
+            assert.equal(body[0].content, "Hello!");
+        });
+
+        it("should apply pagination query parameters across route aliases", async () => {
+            let capturedSkip = -1;
+            let capturedLimit = -1;
+
+            mock.method(Message, "find", () => ({
+                sort: () => ({
+                    skip: (s: number) => {
+                        capturedSkip = s;
+                        return {
+                            limit: (l: number) => {
+                                capturedLimit = l;
+                                return {
+                                    lean: async () => [],
+                                };
+                            },
+                        };
+                    },
+                }),
+            }));
+
+            for (const url of [
+                `/message/chat-messages/${CHAT_ID}?page=3&limit=5`,
+                `/message/my-messages/${CHAT_ID}?page=3&limit=5`,
+                `/messages/messages/${CHAT_ID}?page=3&limit=5`,
+            ]) {
+                const response = await app.inject({ method: "GET", url });
+                assert.equal(response.statusCode, 200);
+                assert.equal(Number(capturedSkip), 10);
+                assert.equal(Number(capturedLimit), 5);
+            }
+        });
+    });
 });
