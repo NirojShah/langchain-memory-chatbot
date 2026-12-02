@@ -1,0 +1,126 @@
+import { describe, it, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { mock } from "node:test";
+import { createHash } from "node:crypto";
+import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
+
+import { AuthService as ModuleAuthService } from "../src/module/services/auth.service.js";
+import { AuthService as RootAuthService } from "../src/auth/auth.service.js";
+import type { UserRepository } from "../src/module/user/user.repository.js";
+
+const VALID_USER_ID = "507f1f77bcf86cd799439011";
+const ORIGINAL_JWT_SECRET = process.env.JWT_ACCESS_SECRET;
+
+describe("Auth Service Unit Tests", () => {
+    afterEach(() => {
+        mock.reset();
+        if (ORIGINAL_JWT_SECRET === undefined) {
+            delete process.env.JWT_ACCESS_SECRET;
+        } else {
+            process.env.JWT_ACCESS_SECRET = ORIGINAL_JWT_SECRET;
+        }
+    });
+
+    describe("Module AuthService.login - Unit Tests", () => {
+        it("login throws 400 when email or password is missing or whitespace", async () => {
+            const authService = new ModuleAuthService({} as UserRepository);
+
+            await assert.rejects(
+                () => authService.login("   ", "secret123"),
+                (err: any) => err.statusCode === 400 && err.message === "Email and password are required"
+            );
+
+            await assert.rejects(
+                () => authService.login("user@example.com", ""),
+                (err: any) => err.statusCode === 400 && err.message === "Email and password are required"
+            );
+        });
+
+        it("login throws 401 when user is not found or password does not match", async () => {
+            const notFoundRepo = {
+                findByEmailForAuth: async () => null,
+            } as unknown as UserRepository;
+
+            await assert.rejects(
+                () => new ModuleAuthService(notFoundRepo).login("missing@example.com", "pass1234"),
+                (err: any) => err.statusCode === 401 && err.message === "Invalid email or password"
+            );
+
+            const hashedPassword = await bcrypt.hash("correctPass", 10);
+            const wrongPassRepo = {
+                findByEmailForAuth: async () => ({
+                    _id: VALID_USER_ID,
+                    userName: "Alice",
+                    email: "alice@example.com",
+                    password: hashedPassword,
+                }),
+            } as unknown as UserRepository;
+
+            await assert.rejects(
+                () => new ModuleAuthService(wrongPassRepo).login("alice@example.com", "wrongPass"),
+                (err: any) => err.statusCode === 401 && err.message === "Invalid email or password"
+            );
+        });
+
+        it("login throws error when JWT_ACCESS_SECRET is missing or refresh token update returns null", async () => {
+            const hashedPassword = await bcrypt.hash("secret123", 10);
+            const repo = {
+                findByEmailForAuth: async () => ({
+                    _id: VALID_USER_ID,
+                    userName: "Alice",
+                    email: "alice@example.com",
+                    password: hashedPassword,
+                }),
+                setRefreshTokenHash: async () => null,
+            } as unknown as UserRepository;
+
+            delete process.env.JWT_ACCESS_SECRET;
+            await assert.rejects(
+                () => new ModuleAuthService(repo).login("alice@example.com", "secret123"),
+                { message: "JWT_ACCESS_SECRET is not configured" }
+            );
+
+            process.env.JWT_ACCESS_SECRET = "unit-test-secret-32-characters-long!";
+            await assert.rejects(
+                () => new ModuleAuthService(repo).login("alice@example.com", "secret123"),
+                (err: any) => err.statusCode === 401 && err.message === "Invalid email or password"
+            );
+        });
+
+        it("login issues accessToken and stores hashed refreshToken on valid credentials", async () => {
+            process.env.JWT_ACCESS_SECRET = "unit-test-secret-32-characters-long!";
+            const hashedPassword = await bcrypt.hash("secret123", 10);
+            let capturedUserId = "";
+            let capturedHash = "";
+
+            const repo = {
+                findByEmailForAuth: async (email: string) => {
+                    assert.equal(email, "alice@example.com");
+                    return {
+                        _id: VALID_USER_ID,
+                        userName: "Alice",
+                        email: "alice@example.com",
+                        password: hashedPassword,
+                    };
+                },
+                setRefreshTokenHash: async (userId: string, hash: string) => {
+                    capturedUserId = userId;
+                    capturedHash = hash;
+                    return { _id: userId };
+                },
+            } as unknown as UserRepository;
+
+            const result = await new ModuleAuthService(repo).login("  ALICE@Example.com ", "secret123");
+
+            assert.equal(result.message, "Login successful");
+            assert.equal(result.user.email, "alice@example.com");
+            assert.ok(result.accessToken);
+            assert.ok(result.refreshToken);
+
+            const expectedHash = createHash("sha256").update(result.refreshToken).digest("hex");
+            assert.equal(capturedUserId, VALID_USER_ID);
+            assert.equal(capturedHash, expectedHash);
+        });
+    });
+});
