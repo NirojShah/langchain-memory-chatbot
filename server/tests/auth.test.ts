@@ -192,4 +192,77 @@ describe("Auth Service Unit Tests", () => {
             assert.equal(result.message, "Logout successful");
         });
     });
+
+    describe("Root AuthService - Unit Tests", () => {
+        it("login validates credentials, omits accessToken when secret unset, and returns token when set", async () => {
+            const hashedPassword = await bcrypt.hash("rootSecret", 10);
+            const repo = {
+                findByEmailForAuth: async () => ({
+                    _id: VALID_USER_ID,
+                    userName: "RootUser",
+                    email: "root@example.com",
+                    password: hashedPassword,
+                }),
+            } as unknown as UserRepository;
+
+            const service = new RootAuthService(repo);
+
+            await assert.rejects(
+                () => service.login("", "rootSecret"),
+                (err: any) => err.statusCode === 400 && err.message === "Email and password are required"
+            );
+
+            delete process.env.JWT_ACCESS_SECRET;
+            const noSecretResult = await service.login("root@example.com", "rootSecret");
+            assert.equal(noSecretResult.accessToken, undefined);
+            assert.equal(noSecretResult.userId, VALID_USER_ID);
+
+            process.env.JWT_ACCESS_SECRET = "unit-test-secret-32-characters-long!";
+            const withSecretResult = await service.login("root@example.com", "rootSecret");
+            assert.ok(withSecretResult.accessToken);
+            assert.equal(withSecretResult.message, "Login successful");
+        });
+
+        it("verifyAccessToken handles missing secret, sub/userId claims, string payload, and invalid tokens", async () => {
+            const service = new RootAuthService({} as UserRepository);
+
+            delete process.env.JWT_ACCESS_SECRET;
+            await assert.rejects(
+                () => service.verifyAccessToken("token"),
+                (err: any) => err.statusCode === 500 && err.message === "JWT_ACCESS_SECRET is not configured"
+            );
+
+            process.env.JWT_ACCESS_SECRET = "unit-test-secret-32-characters-long!";
+            const tokenWithSub = jwt.sign({ sub: VALID_USER_ID }, process.env.JWT_ACCESS_SECRET);
+            assert.equal(await service.verifyAccessToken(tokenWithSub), VALID_USER_ID);
+
+            const tokenWithUserId = jwt.sign({ userId: VALID_USER_ID }, process.env.JWT_ACCESS_SECRET);
+            assert.equal(await service.verifyAccessToken(tokenWithUserId), VALID_USER_ID);
+
+            const tokenWithoutClaims = jwt.sign({ role: "guest" }, process.env.JWT_ACCESS_SECRET);
+            await assert.rejects(
+                () => service.verifyAccessToken(tokenWithoutClaims),
+                (err: any) => err.statusCode === 401 && err.message === "Invalid access token"
+            );
+
+            await assert.rejects(
+                () => service.verifyAccessToken("malformed-jwt"),
+                (err: any) => err.statusCode === 401 && err.message === "Invalid or expired access token"
+            );
+        });
+
+        it("logout delegates to userRepository.logout and returns message", async () => {
+            let calledWith = "";
+            const repo = {
+                logout: async (userId: string) => {
+                    calledWith = userId;
+                    return { _id: userId };
+                },
+            } as unknown as UserRepository;
+
+            const result = await new RootAuthService(repo).logout(VALID_USER_ID);
+            assert.equal(calledWith, VALID_USER_ID);
+            assert.equal(result.message, "Logout successful");
+        });
+    });
 });
