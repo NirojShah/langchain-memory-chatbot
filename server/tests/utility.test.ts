@@ -135,4 +135,39 @@ describe("Utility & Core App Unit Tests", () => {
             });
         });
     });
+
+    describe("DatabaseConnection - Unit Tests", () => {
+        it("DatabaseConnection throws when MONGODB_URI is not defined", async () => {
+            delete process.env.MONGODB_URI;
+            mock.method(console, "error", () => {});
+
+            await assert.rejects(
+                () => DatabaseConnection(),
+                { message: "MONGODB_URI is not defined in environment variables" }
+            );
+        });
+
+        it("DatabaseConnection connects via mongoose.connect and rethrows on failure", async () => {
+            process.env.MONGODB_URI = "mongodb://localhost:27017/testdb";
+            let connectedUri = "";
+            mock.method(console, "log", () => {});
+            mock.method(console, "error", () => {});
+            mock.method(mongoose, "connect", async (uri: string) => {
+                connectedUri = uri;
+                return mongoose;
+            });
+
+            await DatabaseConnection();
+            assert.equal(connectedUri, "mongodb://localhost:27017/testdb");
+
+            mock.method(mongoose, "connect", async () => {
+                throw new Error("Connection refused");
+            });
+
+            await assert.rejects(
+                () => DatabaseConnection(),
+                { message: "Connection refused" }
+            );
+        });
+    });
 });
