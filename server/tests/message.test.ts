@@ -96,4 +96,52 @@ describe("Message Module API & Unit Tests", () => {
             assert.equal(body.message, "Message persistence error");
         });
     });
+
+    describe("MessageController.newMessage - Unit Tests", () => {
+        it("newMessage delegates body fields to messageService.createNewMessage and sends 200 response", async () => {
+            let capturedArgs: { chatId: string; userId: string; content: string } | null = null;
+            const mockService = {
+                createNewMessage: async (chatId: string, userId: string, content: string) => {
+                    capturedArgs = { chatId, userId, content };
+                    return { _id: MESSAGE_ID, chatId, userId, content };
+                },
+                getMessagesByChatId: async () => [],
+            } as unknown as MessageService;
+
+            const controller = new MessageController(mockService);
+
+            let sentCode = 0;
+            let sentBody: any = null;
+            const reply = {
+                code: (statusCode: number) => {
+                    sentCode = statusCode;
+                    return {
+                        send: (data: any) => {
+                            sentBody = data;
+                            return reply;
+                        },
+                    };
+                },
+                send: (data: any) => {
+                    sentBody = data;
+                    return reply;
+                },
+            } as unknown as FastifyReply;
+
+            const request = {
+                body: { chatId: CHAT_ID, userId: VALID_USER_ID, content: "Controller unit test" },
+            } as FastifyRequest<{ Body: { chatId: string; userId: string; content: string } }>;
+
+            await controller.newMessage(request, reply);
+
+            assert.equal(sentCode, 200);
+            assert.deepEqual(capturedArgs, {
+                chatId: CHAT_ID,
+                userId: VALID_USER_ID,
+                content: "Controller unit test",
+            });
+            assert.equal(sentBody._id, MESSAGE_ID);
+            assert.equal(sentBody.content, "Controller unit test");
+        });
+    });
 });
