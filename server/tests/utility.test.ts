@@ -73,4 +73,66 @@ describe("Utility & Core App Unit Tests", () => {
             assert.equal(getStatusMessage(599), INTERNAL_SERVER_ERROR.message);
         });
     });
+
+    describe("globalErrorHandler & App Health Check - Unit & API Tests", () => {
+        const createMockReplyAndRequest = () => {
+            let statusCode = 0;
+            let sentBody: any = null;
+            const reply = {
+                status: (code: number) => {
+                    statusCode = code;
+                    return {
+                        send: (body: any) => {
+                            sentBody = body;
+                            return reply;
+                        },
+                    };
+                },
+            } as unknown as FastifyReply;
+            const request = {
+                log: { error: () => {} },
+            } as unknown as FastifyRequest;
+            return { request, reply, getResult: () => ({ statusCode, sentBody }) };
+        };
+
+        it("globalErrorHandler formats CustomError and Fastify validation errors", () => {
+            const customCtx = createMockReplyAndRequest();
+            globalErrorHandler(CustomError.conflict("Already exists"), customCtx.request, customCtx.reply);
+            assert.deepEqual(customCtx.getResult(), {
+                statusCode: 409,
+                sentBody: { success: false, statusCode: 409, message: "Already exists" },
+            });
+
+            const valCtx = createMockReplyAndRequest();
+            const validationErr = Object.assign(new Error("Bad schema"), {
+                validation: [{ message: "must have required property" }],
+            }) as unknown as FastifyError;
+            globalErrorHandler(validationErr, valCtx.request, valCtx.reply);
+            assert.equal(valCtx.getResult().statusCode, 400);
+            assert.equal(valCtx.getResult().sentBody.message, STATUS_MESSAGES.VALIDATION_ERROR);
+            assert.equal(valCtx.getResult().sentBody.errors.length, 1);
+        });
+
+        it("globalErrorHandler masks 500 error messages in production mode", () => {
+            process.env.NODE_ENV = "production";
+            const prodCtx = createMockReplyAndRequest();
+            globalErrorHandler(new Error("Sensitive stack detail"), prodCtx.request, prodCtx.reply);
+            assert.deepEqual(prodCtx.getResult(), {
+                statusCode: 500,
+                sentBody: {
+                    success: false,
+                    statusCode: 500,
+                    message: INTERNAL_SERVER_ERROR.message,
+                },
+            });
+        });
+
+        it("GET / returns 200 with API running status message", async () => {
+            const response = await app.inject({ method: "GET", url: "/" });
+            assert.equal(response.statusCode, 200);
+            assert.deepEqual(JSON.parse(response.body), {
+                message: STATUS_MESSAGES.API_RUNNING,
+            });
+        });
+    });
 });
