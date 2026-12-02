@@ -123,4 +123,47 @@ describe("Auth Service Unit Tests", () => {
             assert.equal(capturedHash, expectedHash);
         });
     });
+
+    describe("Module AuthService.verifyAccessToken - Unit Tests", () => {
+        it("verifyAccessToken throws when JWT_ACCESS_SECRET is missing", () => {
+            delete process.env.JWT_ACCESS_SECRET;
+            const authService = new ModuleAuthService({} as UserRepository);
+
+            assert.throws(
+                () => authService.verifyAccessToken("some.token.here"),
+                { message: "JWT_ACCESS_SECRET is not configured" }
+            );
+        });
+
+        it("verifyAccessToken throws 401 for malformed, expired, or non-ObjectId sub tokens", () => {
+            process.env.JWT_ACCESS_SECRET = "unit-test-secret-32-characters-long!";
+            const authService = new ModuleAuthService({} as UserRepository);
+
+            assert.throws(
+                () => authService.verifyAccessToken("invalid-token"),
+                (err: any) => err.statusCode === 401 && err.message === "Invalid or expired access token"
+            );
+
+            const expired = jwt.sign({ sub: VALID_USER_ID }, process.env.JWT_ACCESS_SECRET, { expiresIn: "-1s" });
+            assert.throws(
+                () => authService.verifyAccessToken(expired),
+                (err: any) => err.statusCode === 401 && err.message === "Invalid or expired access token"
+            );
+
+            const badSub = jwt.sign({ sub: "not-an-object-id" }, process.env.JWT_ACCESS_SECRET, { expiresIn: "5m" });
+            assert.throws(
+                () => authService.verifyAccessToken(badSub),
+                (err: any) => err.statusCode === 401 && err.message === "Invalid or expired access token"
+            );
+        });
+
+        it("verifyAccessToken returns userId for a valid Bearer token", () => {
+            process.env.JWT_ACCESS_SECRET = "unit-test-secret-32-characters-long!";
+            const authService = new ModuleAuthService({} as UserRepository);
+            const token = jwt.sign({ sub: VALID_USER_ID }, process.env.JWT_ACCESS_SECRET, { expiresIn: "10m" });
+
+            const userId = authService.verifyAccessToken(token);
+            assert.equal(userId, VALID_USER_ID);
+        });
+    });
 });
