@@ -144,4 +144,42 @@ describe("Message Module API & Unit Tests", () => {
             assert.equal(sentBody.content, "Controller unit test");
         });
     });
+
+    describe("MessageService.createNewMessage - Unit Tests", () => {
+        it("createNewMessage delegates to messageRepository.createNewMessage and returns document", async () => {
+            const expectedMessage = {
+                _id: MESSAGE_ID,
+                chatId: CHAT_ID,
+                userId: VALID_USER_ID,
+                content: "Service unit test",
+            };
+
+            const mockRepo = {
+                createNewMessage: async (chatId: string, userId: string, content: string) => {
+                    assert.equal(chatId, CHAT_ID);
+                    assert.equal(userId, VALID_USER_ID);
+                    assert.equal(content, "Service unit test");
+                    return expectedMessage;
+                },
+                fetchMessagesByChatId: async () => [],
+            } as unknown as MessageRepository;
+
+            const service = new MessageService(mockRepo);
+            const result = await service.createNewMessage(CHAT_ID, VALID_USER_ID, "Service unit test");
+
+            assert.deepEqual(result, expectedMessage);
+        });
+
+        it("createNewMessage returns undefined when repository returns null", async () => {
+            const mockRepo = {
+                createNewMessage: async () => null,
+                fetchMessagesByChatId: async () => [],
+            } as unknown as MessageRepository;
+
+            const service = new MessageService(mockRepo);
+            const result = await service.createNewMessage(CHAT_ID, VALID_USER_ID, "Null case");
+
+            assert.equal(result, undefined);
+        });
+    });
 });
