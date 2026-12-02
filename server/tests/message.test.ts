@@ -1,0 +1,99 @@
+import { describe, it, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { mock } from "node:test";
+import type { FastifyReply, FastifyRequest } from "fastify";
+
+import app from "../src/app.js";
+import Message from "../src/module/message/message.model.js";
+import { MessageRepository } from "../src/module/message/message.repository.js";
+import { MessageService } from "../src/module/message/message.service.js";
+import { MessageController } from "../src/module/message/message.controller.js";
+
+app.log.level = "silent";
+
+const VALID_USER_ID = "507f1f77bcf86cd799439011";
+const CHAT_ID = "507f1f77bcf86cd799439022";
+const MESSAGE_ID = "507f1f77bcf86cd799439033";
+
+describe("Message Module API & Unit Tests", () => {
+    afterEach(() => {
+        mock.reset();
+    });
+
+    describe("POST /message/new-message - API Endpoint", () => {
+        it("should create a new message via /message/new-message and return 200", async () => {
+            const mockCreatedMessage = {
+                _id: MESSAGE_ID,
+                chatId: CHAT_ID,
+                userId: VALID_USER_ID,
+                sender: VALID_USER_ID,
+                content: "Hello chatbot!",
+                createdAt: new Date("2026-12-02T10:00:00.000Z"),
+                updatedAt: new Date("2026-12-02T10:00:00.000Z"),
+            };
+
+            mock.method(Message, "create", async () => mockCreatedMessage);
+
+            const response = await app.inject({
+                method: "POST",
+                url: "/message/new-message",
+                payload: {
+                    chatId: CHAT_ID,
+                    userId: VALID_USER_ID,
+                    content: "Hello chatbot!",
+                },
+            });
+
+            assert.equal(response.statusCode, 200);
+            const body = JSON.parse(response.body);
+            assert.equal(body._id, MESSAGE_ID);
+            assert.equal(body.chatId, CHAT_ID);
+            assert.equal(body.userId, VALID_USER_ID);
+            assert.equal(body.content, "Hello chatbot!");
+        });
+
+        it("should support /message/create-message and /messages/new-message route aliases", async () => {
+            mock.method(Message, "create", async (data: any) => ({
+                _id: MESSAGE_ID,
+                ...data,
+            }));
+
+            for (const url of ["/message/create-message", "/messages/new-message"]) {
+                const response = await app.inject({
+                    method: "POST",
+                    url,
+                    payload: {
+                        chatId: CHAT_ID,
+                        userId: VALID_USER_ID,
+                        content: "Alias test",
+                    },
+                });
+
+                assert.equal(response.statusCode, 200);
+                const body = JSON.parse(response.body);
+                assert.equal(body.content, "Alias test");
+            }
+        });
+
+        it("should return 500 when database fails to create message", async () => {
+            mock.method(Message, "create", async () => {
+                throw new Error("Message persistence error");
+            });
+
+            const response = await app.inject({
+                method: "POST",
+                url: "/message/new-message",
+                payload: {
+                    chatId: CHAT_ID,
+                    userId: VALID_USER_ID,
+                    content: "Fail me",
+                },
+            });
+
+            assert.equal(response.statusCode, 500);
+            const body = JSON.parse(response.body);
+            assert.equal(body.success, false);
+            assert.equal(body.message, "Message persistence error");
+        });
+    });
+});
