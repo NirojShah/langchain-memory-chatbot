@@ -307,5 +307,76 @@ describe("AI Module & Persistent Memory Tests", () => {
             const service = createAIService();
             assert.ok(service instanceof AIService);
         });
+
+        it("getStoredMessages and clearChatHistory interact with Message model", async () => {
+            const storedDocs = [
+                { _id: "m1", chatId: CHAT_ID, userId: USER_ID, content: "Hi" },
+            ];
+            let deletedQuery: any = null;
+
+            mock.method(Message, "find", (query: any) => {
+                assert.deepEqual(query, { chatId: CHAT_ID });
+                return {
+                    sort: (sortObj: any) => {
+                        assert.deepEqual(sortObj, { createdAt: 1 });
+                        return {
+                            lean: async () => storedDocs,
+                        };
+                    },
+                };
+            });
+            mock.method(Message, "deleteMany", async (query: any) => {
+                deletedQuery = query;
+                return { acknowledged: true, deletedCount: 1 };
+            });
+
+            const result = await getStoredMessages(CHAT_ID);
+            assert.deepEqual(result, storedDocs);
+
+            await clearChatHistory(CHAT_ID);
+            assert.deepEqual(deletedQuery, { chatId: CHAT_ID });
+        });
+
+        it("AIService instance methods delegate message persistence and retrieval", async () => {
+            const service = createAIService({ modelName: MODEL_NAME });
+            const history = service.getChatHistory(CHAT_ID, { userId: USER_ID });
+            assert.ok(history instanceof MongoChatMessageHistory);
+
+            const fakeModel = new FakeListChatModel({ responses: ["Delegated reply"] });
+            const chain = service.createConversationChain({ model: fakeModel as any, userId: USER_ID });
+            assert.ok(chain);
+
+            mock.method(Message, "find", () => ({
+                sort: () => ({
+                    lean: async () => [],
+                }),
+            }));
+            mock.method(Message, "findOne", () => ({
+                sort: async () => null,
+            }));
+            mock.method(Message, "create", async (payload: any) => ({
+                _id: "msg-ai-1",
+                ...payload,
+            }));
+            mock.method(Message, "deleteMany", async () => ({ acknowledged: true, deletedCount: 0 }));
+
+            const savedUser = await service.saveUserMessage(CHAT_ID, "User prompt", USER_ID);
+            assert.equal(savedUser.sender, USER_ID);
+
+            const savedAi = await service.saveAiMessage(CHAT_ID, "AI output", MODEL_NAME, USER_ID);
+            assert.equal(savedAi.sender, MODEL_NAME);
+
+            const sent = await service.sendMessage({
+                chatId: CHAT_ID,
+                userId: USER_ID,
+                message: "Ping",
+                model: fakeModel as any,
+            });
+            assert.equal(sent.reply, "Delegated reply");
+
+            assert.deepEqual(await service.getChatMessages(CHAT_ID), []);
+            assert.deepEqual(await service.getStoredMessages(CHAT_ID), []);
+            await service.clearChatHistory(CHAT_ID);
+        });
     });
 });
