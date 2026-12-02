@@ -1,0 +1,76 @@
+import { describe, it, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { mock } from "node:test";
+import mongoose from "mongoose";
+import type { FastifyError, FastifyReply, FastifyRequest } from "fastify";
+
+import app from "../src/app.js";
+import {
+    CustomError,
+    globalErrorHandler,
+    BAD_REQUEST,
+    UNAUTHORIZED,
+    FORBIDDEN,
+    NOT_FOUND,
+    CONFLICT,
+    INTERNAL_SERVER_ERROR,
+    OK,
+    STATUS_MESSAGES,
+    getStatusMessage,
+} from "../src/utility/index.js";
+import DatabaseConnection from "../src/utility/db.connection.js";
+
+app.log.level = "silent";
+
+const ORIGINAL_NODE_ENV = process.env.NODE_ENV;
+const ORIGINAL_MONGODB_URI = process.env.MONGODB_URI;
+
+describe("Utility & Core App Unit Tests", () => {
+    afterEach(() => {
+        mock.reset();
+        if (ORIGINAL_NODE_ENV === undefined) {
+            delete process.env.NODE_ENV;
+        } else {
+            process.env.NODE_ENV = ORIGINAL_NODE_ENV;
+        }
+        if (ORIGINAL_MONGODB_URI === undefined) {
+            delete process.env.MONGODB_URI;
+        } else {
+            process.env.MONGODB_URI = ORIGINAL_MONGODB_URI;
+        }
+    });
+
+    describe("CustomError & statusCodes - Unit Tests", () => {
+        it("CustomError constructs from status item, custom message, or raw string", () => {
+            const fromStatus = new CustomError(BAD_REQUEST);
+            assert.equal(fromStatus.statusCode, 400);
+            assert.equal(fromStatus.message, "Bad Request");
+            assert.equal(fromStatus.isOperational, true);
+
+            const fromStatusWithMsg = new CustomError(NOT_FOUND, "Record missing", false);
+            assert.equal(fromStatusWithMsg.statusCode, 404);
+            assert.equal(fromStatusWithMsg.message, "Record missing");
+            assert.equal(fromStatusWithMsg.isOperational, false);
+
+            const fromString = new CustomError("Teapot error", 418);
+            assert.equal(fromString.statusCode, 418);
+            assert.equal(fromString.message, "Teapot error");
+        });
+
+        it("CustomError static factories set expected HTTP status codes and messages", () => {
+            assert.equal(CustomError.badRequest("Bad input").statusCode, BAD_REQUEST.code);
+            assert.equal(CustomError.unauthorized("No auth").statusCode, UNAUTHORIZED.code);
+            assert.equal(CustomError.forbidden("Denied").statusCode, FORBIDDEN.code);
+            assert.equal(CustomError.notFound("Missing").statusCode, NOT_FOUND.code);
+            assert.equal(CustomError.conflict("Duplicate").statusCode, CONFLICT.code);
+            assert.equal(CustomError.internal("Crash").statusCode, INTERNAL_SERVER_ERROR.code);
+        });
+
+        it("statusCodes helpers return formatted status payloads and fallback messages", () => {
+            assert.deepEqual(OK("All good"), { code: 200, message: "All good" });
+            assert.deepEqual(OK.withMessage("Custom OK"), { code: 200, message: "Custom OK" });
+            assert.equal(getStatusMessage(404), "Not Found");
+            assert.equal(getStatusMessage(599), INTERNAL_SERVER_ERROR.message);
+        });
+    });
+});
