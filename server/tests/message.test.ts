@@ -421,4 +421,52 @@ describe("Message Module API & Unit Tests", () => {
             assert.equal(result, undefined);
         });
     });
+
+    describe("MessageRepository.fetchMessagesByChatId - Unit Tests", () => {
+        it("fetchMessagesByChatId queries Message.find with descending sort and pagination", async () => {
+            let capturedFilter: any = null;
+            let capturedSort: any = null;
+            let capturedSkip = -1;
+            let capturedLimit = -1;
+            const expectedDocs = [
+                {
+                    _id: MESSAGE_ID,
+                    chatId: CHAT_ID,
+                    userId: VALID_USER_ID,
+                    content: "Recent message",
+                },
+            ];
+
+            mock.method(Message, "find", (filter: any) => {
+                capturedFilter = filter;
+                return {
+                    sort: (sortObj: any) => {
+                        capturedSort = sortObj;
+                        return {
+                            skip: (skipCount: number) => {
+                                capturedSkip = skipCount;
+                                return {
+                                    limit: (limitCount: number) => {
+                                        capturedLimit = limitCount;
+                                        return {
+                                            lean: async () => expectedDocs,
+                                        };
+                                    },
+                                };
+                            },
+                        };
+                    },
+                };
+            });
+
+            const repo = new MessageRepository();
+            const result = await repo.fetchMessagesByChatId(CHAT_ID, 3, 20);
+
+            assert.deepEqual(capturedFilter, { chatId: CHAT_ID });
+            assert.deepEqual(capturedSort, { createdAt: -1 });
+            assert.equal(capturedSkip, 40);
+            assert.equal(capturedLimit, 20);
+            assert.deepEqual(result, expectedDocs);
+        });
+    });
 });
