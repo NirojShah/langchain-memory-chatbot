@@ -293,4 +293,92 @@ describe("Message Module API & Unit Tests", () => {
             }
         });
     });
+
+    describe("MessageController.myMessages - Unit Tests", () => {
+        it("myMessages delegates chatId, page, and limit to messageService.getMessagesByChatId", async () => {
+            let capturedArgs: { chatId: string; page: number; limit: number } | null = null;
+            const mockService = {
+                createNewMessage: async () => ({}),
+                getMessagesByChatId: async (chatId: string, page: number, limit: number) => {
+                    capturedArgs = { chatId, page, limit };
+                    return [{ _id: MESSAGE_ID, chatId, content: "Hi" }];
+                },
+            } as unknown as MessageService;
+
+            const controller = new MessageController(mockService);
+
+            let sentCode = 0;
+            let sentBody: any = null;
+            const reply = {
+                code: (statusCode: number) => {
+                    sentCode = statusCode;
+                    return {
+                        send: (data: any) => {
+                            sentBody = data;
+                            return reply;
+                        },
+                    };
+                },
+                send: (data: any) => {
+                    sentBody = data;
+                    return reply;
+                },
+            } as unknown as FastifyReply;
+
+            const request = {
+                params: { chatId: CHAT_ID },
+                query: { page: 2, limit: 25 },
+            } as unknown as FastifyRequest<{
+                Params: { chatId: string };
+                Querystring: { page: number; limit: number };
+            }>;
+
+            await controller.myMessages(request, reply);
+
+            assert.equal(sentCode, 200);
+            assert.deepEqual(capturedArgs, { chatId: CHAT_ID, page: 2, limit: 25 });
+            assert.equal(sentBody.length, 1);
+            assert.equal(sentBody[0]._id, MESSAGE_ID);
+        });
+
+        it("myMessages defaults page to 1 and limit to 10 when query parameters are omitted", async () => {
+            let capturedArgs: { chatId: string; page: number; limit: number } | null = null;
+            const mockService = {
+                createNewMessage: async () => ({}),
+                getMessagesByChatId: async (chatId: string, page: number, limit: number) => {
+                    capturedArgs = { chatId, page, limit };
+                    return [];
+                },
+            } as unknown as MessageService;
+
+            const controller = new MessageController(mockService);
+
+            let sentBody: any = null;
+            const reply = {
+                code: () => ({
+                    send: (data: any) => {
+                        sentBody = data;
+                        return reply;
+                    },
+                }),
+                send: (data: any) => {
+                    sentBody = data;
+                    return reply;
+                },
+            } as unknown as FastifyReply;
+
+            const request = {
+                params: { chatId: CHAT_ID },
+                query: {},
+            } as unknown as FastifyRequest<{
+                Params: { chatId: string };
+                Querystring: { page: number; limit: number };
+            }>;
+
+            await controller.myMessages(request, reply);
+
+            assert.deepEqual(capturedArgs, { chatId: CHAT_ID, page: 1, limit: 10 });
+            assert.deepEqual(sentBody, []);
+        });
+    });
 });
