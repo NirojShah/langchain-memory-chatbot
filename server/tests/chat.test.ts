@@ -180,7 +180,7 @@ describe("Chat Module API & Unit Tests", () => {
 
             const response = await app.inject({
                 method: "GET",
-                url: "/chat/my-chats",
+                url: `/chat/my-chats/${VALID_USER_ID}`,
             });
 
             assert.equal(response.statusCode, 200);
@@ -199,7 +199,7 @@ describe("Chat Module API & Unit Tests", () => {
 
             const response = await app.inject({
                 method: "GET",
-                url: "/chat/my-chats?page=2&limit=5",
+                url: `/chat/my-chats/${VALID_USER_ID}?page=2&limit=5`,
             });
 
             assert.equal(response.statusCode, 200);
